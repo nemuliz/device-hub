@@ -1106,30 +1106,58 @@ get/set は cmd が +0x80/同一値の関係。`devID` はプロファイル番�
   プロファイルをリセット / 完全初期化。X-Y軸分離は DPI タブの X/Y 切り替えで扱う (設定行には出さない)。
 
 
-## HM66 (Sikakeyb Castle) - serial protocol (captured 2026-11-20)
+## HM66 (Sikakeyb Castle) - serial protocol (captured 2026-11-20, verified writes 2026-12-15)
  - VID 0xC019 PID 0x1234, CDC ACM on COM (QSerialPort). Config is NOT over HID.
- - Frame size 32 bytes. Leading command byte:
-   - 0x17 0x01 0x00 0x83 ...  : read settings (response echoes same header + payload)
-   - 0x16 0xNN ...              : per-key / lighting writes (response echoes)
-   - 0x19 0xXX ...              : key-matrix reads (32B pages)
-   - 0x01 0x02 0x06 ...         : bulk keymap dump
+ - Frame size 32 bytes, checksum = sum of bytes `[0..31)` mod 256 stored in `[31]`.
+ - CDC line speed used by the vendor app is **115200 8N1** (`SET_LINE_CODING`
+   `00 c2 01 00 00 00 08` on EP 0). At 9600 the same bytes are visible on USB
+   but the device **ignores** brightness writes — this was confirmed by replaying
+   the exact captured frame at both speeds (no LED change at 9600, immediate
+   change at 115200).
+ - Frame families observed:
+   - `17 00 00 83 ... 20 02 ... bc`: settings read request sent by Sikakeyb.
+     A full config dump (`17 00 00 83 ...`, then `16 00..16 05` and `19 ..`
+     pages) appears in the IN stream after the app opens the port; it is not
+     reliably produced by the request alone, so reads fall back to the last
+     known brightness.
+   - `16 00 01 00 00 <brightness> ...`: backlight frame, `<brightness>` 0x00 =
+     minimum, 0xff = maximum (confirmed by min<->max sweeps and by replaying
+     the exact batch on the real device).
+   - `16 01 81 a7 5b 14 ...` .. `16 05 01 a5 ff 1a ...`: remaining fixed frames
+     of the six-frame write batch. Their semantics are not decoded; they are
+     replayed verbatim from the capture.
+   - `19 XX ...`: paged 32B responses seen in config dumps; payload not decoded.
+   - `01 02 06 00 0d 11 33 83 ...`: 32B keepalive OUT pattern, constant.
+   - `01 6d 31 31 63 ...`: frequent IN status frames, not decoded.
+ - **Verified backlight write**: one CDC bulk OUT transfer of 192 B = six 32 B
+   frames (`16 00` .. `16 05`). Only byte 5 of frame `16 00` is patched; its
+   checksum is recomputed. Vendor capture and replay are byte-identical apart
+   from the brightness value.
+ - Observed capture artifacts (USBPcap, CDC data EP OUT 0x02 / IN 0x82):
+   `%TEMP%\opencode\capture\hm66_bl_sweep10.pcapng` (10x min<->max brightness,
+   action-labeled), `hm66_startup_and_brightness2.pcapng` (app startup + one
+   change), `hm66_our_write.pcapng` (our replay at 9600), plus earlier unlabeled
+   `hm66_session.pcapng` / `hm66_light.pcapng`.
  - Backend: `crates/devhub-hid/src/serial.rs` (Windows CDC via kernel32) +
-   `crates/devhub-hid/src/hm66.rs` (Stage A, read-only).
+   `crates/devhub-hid/src/hm66.rs` (Stage A: read + backlight brightness write).
  - Scan probe: enumerates candidate COM ports by searching Windows USB enum
    `PortName` entries under keys containing `VID_C019&PID_1234` (including
-   interface instances such as `...&MI_01`), then at 9600 8N1 sends a Stage A
-   read probe (`17 01 00 83` + zero padding, 32 B). The port is registered as
-   `serial:0c19:1234:<COM>` based on VID/PID-matched port discovery (a header
-   echo is expected by capture notes but has not been observed on all setups).
-   - Caution: probe still sends a read command to matching HM66 ports; if no
-     matching `PortName` is found, no broad COM scan is performed.
- - Read: opens the COM port and sends the same read command; any response bytes
-   are saved for Stage A debugging
-   (`%TEMP%\opencode\hm66_last_frame.hex`, header-matched frames are also kept
-   in memory), but payload is not decoded yet (driver returns empty keyboard
-   state). No verified keymap/layout decode from device.
- - Writes/apply: **not implemented** (Stage B). Per-setting Sikakeyb captures
-   are required before any write path is added.
+   interface instances such as `...&MI_01`), then at **115200 8N1** sends the
+   captured 32 B read request. The port is registered as
+   `serial:0c19:1234:<COM>`. No broad COM scan is performed.
+ - Read: opens the COM port at 115200, sends the read request and collects a
+   short response burst. A checksum-valid `16 00 01 00 00` frame is decoded for
+   brightness; otherwise the last known value is returned. When
+   `DEVHUB_HM66_DEBUG` is set, received bytes are saved as 32B-aligned hex lines
+   to `%TEMP%\opencode\hm66_last_frame.hex`. Keymap/layout/other settings are
+   **not decoded**.
+ - Write: `Change::Lighting { area: 0, .. }` writes the six-frame batch with the
+   requested brightness. All other lighting fields must match the decoded
+   baseline (static effect, white, no per-key color), otherwise the change is
+   rejected with `Unsupported` — their wire mapping is unverified. Other
+   `Change` variants are rejected.
+ - Remaining unverified: effect/color/speed, keymap, actuation/travel, reset
+   point, profiles. No write path exists for them.
 
 ## MCHOSE L7 Ultra (VID 0x5253 PID 0x1020)
  - Config interface: usage page 0xFF01 / usage 0x0001 (HID feature reports).

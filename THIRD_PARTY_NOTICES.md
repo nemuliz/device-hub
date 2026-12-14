@@ -38,9 +38,12 @@ behavior only:
   (`www.mchose.com.cn`) and confirmed with USBPcap captures of the vendor app.
   No vendor source code was copied; the driver is an independent Rust
   re-implementation of the observed on-wire protocol.
-- **HM66 (Sikakeyb Castle)**: serial frame format documented from USBPcap
-  captures of the vendor Qt application (`hm-mag`). No vendor source code was
-  copied or decompiled; only USB traffic was recorded.
+- **HM66 (Sikakeyb Castle)**: serial frame format, line speed (`115200 8N1`),
+  the read request and the six-frame backlight-brightness write batch were
+  derived from action-labeled USBPcap captures of the vendor Qt application
+  (`hm-mag`) plus string inspection of the distributed executable. No vendor
+  source code was copied or decompiled; the driver is an independent Rust
+  re-implementation of the observed on-wire protocol.
 
 The protocol facts themselves (command bytes, field offsets) are not
 copyrightable expression, and all implementation code in this repository is

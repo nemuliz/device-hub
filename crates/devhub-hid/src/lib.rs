@@ -149,7 +149,8 @@ impl HubBackend for RealHub {
         // ---------------------------------------------------------------- シリアル (HM66 等)
         // HID 列挙では見えない CDC デバイス。Windows レジストリから
         // VID_C019&PID_1234 に紐づく COM ポートのみを候補にし、Stage A の
-        // 読み取りプローブを試して登録する（読取のみ・無関係な COM への書き込みを避ける）。
+        // 読み取りプローブ (115200, 実機キャプチャ由来の 32B 要求) を試して登録する
+        // （読取のみ・無関係な COM への書き込みを避ける）。
         let hm66_candidates = hm66_candidate_ports();
         let mut hm66_log = format!("candidates={hm66_candidates:?}\n");
         for port in hm66_candidates {
@@ -196,15 +197,11 @@ impl HubBackend for RealHub {
             }
             // プローブ: VID/PID 一致の候補ポートに Stage A の読取コマンドを試し、
             // 応答有無に関わらず登録する（実機で無応答ケースあり。読取のみ・未検証）。
-            match serial::SerialPort::open(&port, 9600) {
+            match serial::SerialPort::open(&port, hm66::BAUD) {
                 Ok(mut sp) => {
                     hm66_log.push_str(&format!("{port}: open ok\n"));
-                    // 送信: 0x17 0x01 0x00 0x83 + 28 bytes 0x00 (32 bytes)
-                    let mut cmd = [0u8; 32];
-                    cmd[0] = 0x17;
-                    cmd[1] = 0x01;
-                    cmd[2] = 0x00;
-                    cmd[3] = 0x83;
+                    // 送信: Sikakeyb と同じ 32B 読取要求 (17 00 00 83 ... 20 02 ... bc)。
+                    let cmd = hm66::READ_CMD;
                     let wrote = sp.write_all(&cmd).is_ok();
                     hm66_log.push_str(&format!("{port}: probe write={wrote}\n"));
                     // 応答待ち (最大 ~250ms)
