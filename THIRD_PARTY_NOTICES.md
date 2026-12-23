@@ -39,11 +39,13 @@ behavior only:
   No vendor source code was copied; the driver is an independent Rust
   re-implementation of the observed on-wire protocol.
 - **HM66 (Sikakeyb Castle)**: serial frame format, line speed (`115200 8N1`),
-  the read request and the six-frame backlight-brightness write batch were
-  derived from action-labeled USBPcap captures of the vendor Qt application
-  (`hm-mag`) plus string inspection of the distributed executable. No vendor
-  source code was copied or decompiled; the driver is an independent Rust
-  re-implementation of the observed on-wire protocol.
+  the read request, the six-frame backlight-brightness write batch, the `0x17`
+  light on/off + auto-off config frame, and the per-key actuation frame layout
+  were derived from action-labeled USBPcap captures of the vendor Qt application
+  (`hm-mag`) plus static inspection (disassembly/strings) of the distributed
+  executable. No vendor source code was copied or decompiled to source; the
+  driver is an independent Rust re-implementation of the observed on-wire
+  protocol.
 
 The protocol facts themselves (command bytes, field offsets) are not
 copyrightable expression, and all implementation code in this repository is

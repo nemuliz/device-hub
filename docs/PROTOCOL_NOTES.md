@@ -1151,13 +1151,52 @@ get/set は cmd が +0x80/同一値の関係。`devID` はプロファイル番�
    `DEVHUB_HM66_DEBUG` is set, received bytes are saved as 32B-aligned hex lines
    to `%TEMP%\opencode\hm66_last_frame.hex`. Keymap/layout/other settings are
    **not decoded**.
- - Write: `Change::Lighting { area: 0, .. }` writes the six-frame batch with the
-   requested brightness. All other lighting fields must match the decoded
-   baseline (static effect, white, no per-key color), otherwise the change is
-   rejected with `Unsupported` — their wire mapping is unverified. Other
-   `Change` variants are rejected.
- - Remaining unverified: effect/color/speed, keymap, actuation/travel, reset
-   point, profiles. No write path exists for them.
+ - Write (brightness): `Change::Lighting { area: 0, .. }` writes the six-frame
+   batch with the requested brightness. All other lighting fields must match the
+   decoded baseline (static effect, white, no per-key color), otherwise the
+   change is rejected with `Unsupported` — their wire mapping is unverified.
+ - **Light ON/OFF + auto-off (derived from the vendor app, not yet captured)**:
+   `0x17` is `comm_config_update`: `17` + 21-byte config + 9x`00` + checksum
+   (sum of bytes `[0..31)`). Config byte +2 encodes the whole light state:
+   bit7 = ON/OFF (`1` = lit) and bits0-6 = auto-off minutes (`0` = disabled).
+   The vendor default is `0x85` = ON + 5 min. Other config bytes (from the app's
+   init code) are `+0` selected key, `+3` `0x01`, `+4..6` `00 ff ff`,
+   `+7` `0x00`, `+8` `0x01`, `+9..20` `0xff`; they are not decoded and are sent
+   unchanged. DeviceHUB writes this frame when `on`/auto-off changes; dev tool
+   `slider_auto_light_off_changed` and checkbox `checkbox_light_onoff_changed`
+   in the vendor UI map to the same two variables.
+ - **Per-key actuation (capture-verified)**:
+   `18 00 <idx> 4a 01 <b5> <act_le16> <b8_9_le16> 00 00 <hid> ff 00 ff ff 0a
+   00 0a 00 ... <chk>`, 66 frames (one per key in the layout). `idx` is the
+   per-key index (`A` = `0x1d`), `<hid>` is the key's HID usage (`A` = `0x04`),
+   and `b6-7` is the actuation point as LE16 in **0.01 mm** units (captured
+   `200` = 2.00 mm). Checksum as usual.
+ - **Release stroke (derived from the vendor app, not yet captured)**: the exe
+   keeps an 18-byte record per key (base `0x141243c90`, index
+   `page*0x6e + key`); record[3..4] is the press/actuation word and record[5..6]
+   is the release word (UI slider `slider_keyway_release_changed`, default
+   `200` = 2.00 mm). DeviceHUB writes record[5..6] only when a release value is
+   explicitly set, and keeps record[14..15] / record[16..17] untouched.
+ - record[2] is written by the `keyway_init` slider (byte) and
+   record[14..15]/[16..17] are words set from a spinbox plus a checkbox that
+   ORs `0x8000` into the value.
+ - **Rapid trigger distances (derived from the vendor app, experimental)**:
+   record[14..15] = RT press distance, record[16..17] = RT release distance
+   (LE16, 0.01 mm, low 15 bits); bit15 is treated as the RT enable flag and is
+   set while the key's mode is Rapid. Deadzone writes stay rejected until a
+   capture disambiguates these words.
+ - **First touch / initial point (derived from the vendor app)**: record[2]
+   (frame byte b5) is a single byte in 0.01 mm written by the
+   `slider_keyway_init_changed` spinbox path (0x140035db0). DeviceHUB maps
+   `KeyPerf::rt_first` to it. Continuous RT is still rejected (no field found).
+ - Device-side readback of per-key actuation is **not** confirmed in captures
+   (the device only sends `0x01`/`0x16`/`0x17`/`0x18`/`0x19`), so the driver
+   keeps a local cache at `%APPDATA%\DeviceHub\hm66_<COM>.json`
+   (`brightness`, `light_on`, `auto_off`, `actuation_by_idx`) and restores it on
+   reconnect.
+ - Remaining unverified: effect/color/speed, per-key light records, keymap,
+   rapid trigger / release / deadzone / switch type, reset point, profiles.
+   No write path exists for them.
 
 ## MCHOSE L7 Ultra (VID 0x5253 PID 0x1020)
  - Config interface: usage page 0xFF01 / usage 0x0001 (HID feature reports).
